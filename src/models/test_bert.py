@@ -1,31 +1,14 @@
-import random
-
-import numpy as np
 import torch
 from sklearn.metrics import accuracy_score
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
-
-def set_seed(seed: int = 42):
-    random.seed(seed)
-    np.random.seed(seed)
-    torch.manual_seed(seed)
-    if torch.cuda.is_available():
-        torch.cuda.manual_seed_all(seed)
-    torch.backends.cudnn.deterministic = True
-    torch.backends.cudnn.benchmark = False
-
-
-set_seed(42)
-
-
-def get_device():
-    return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+from utils import get_device
 
 
 def test_model(model, test_dataset, batch_size):
     device = get_device()
+    model = model.to(device)
     model.eval()
     test_preds, test_labels = [], []
     test_loader = DataLoader(test_dataset, batch_size=batch_size)

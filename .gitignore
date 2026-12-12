@@ -125,6 +125,7 @@ celerybeat.pid
 # Environments
 .env
 .venv
+.venv*/
 env/
 venv/
 ENV/
@@ -140,7 +141,18 @@ venv.bak/
 
 # mkdocs documentation
 /site
-*.json
+# Data and experiment outputs (TACRED is LDC-licensed and must not be committed).
+# The task definition file is small, contains only relation names, and is required to reproduce the splits.
+data/**
+!data/README.md
+!data/tacred/
+!data/tacred/final/
+!data/tacred/final/tacred_tasks.json
+results/**
+!results/README.md
+*.pt
+*.bin
+*.safetensors
 # mypy
 .mypy_cache/
 .dmypy.json

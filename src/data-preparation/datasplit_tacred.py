@@ -30,15 +30,14 @@ def resolve_data_path(value: str, fallback: Path) -> str:
 
 def read_json(path):
     """ Read a json file from the given path."""
-    with open(path, 'r') as f:
+    with open(path, 'r', encoding='utf-8') as f:
         data = json.load(f)
     return data
 
 def write_json(path, data):
     """ Write a json file to the given path."""
-    if not os.path.exists(os.path.dirname(path)):
-        os.makedirs(os.path.dirname(path))
-        
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+
     with open(path, 'w', encoding="utf-8") as f:
         json.dump(data, f, indent=4, ensure_ascii=False)
 
@@ -120,7 +119,7 @@ def prepare_instructions(task_train_data, task_dev_data, task_test_data, relatio
 
         for line in selected_data:
             # input = {"id":line["id"],"sentence":line['sentence'],"subject": line['subject'], "object": line['object'], "subject_type":line["subject_type"], "object_type":line["object_type"],  "relation": line['relation']}
-            input = {"prompt":get_prompt(line['sentence'],line['subject'], line['object'], relations, prompt_type), "relation":line['relation'], "sentence":line['sentence'], "subject": line['subject'], "object": line['object'], "subject_type":line["subject_type"],"object_type":line["object_type"]}
+            input = {"id": line["id"], "prompt":get_prompt(line['sentence'],line['subject'], line['object'], relations, prompt_type), "relation":line['relation'], "sentence":line['sentence'], "subject": line['subject'], "object": line['object'], "subject_type":line["subject_type"],"object_type":line["object_type"]}
             prompts.append(input)
             
         
@@ -150,7 +149,7 @@ def prepare_instructions(task_train_data, task_dev_data, task_test_data, relatio
         
     for line in selected_test_data:
         # input = {"id":line["id"],"sentence":line['sentence'],"subject": line['subject'], "object": line['object'], "subject_type":line["subject_type"],"object_type":line["object_type"], "relation": line['relation']}
-        input = {"prompt":get_prompt(line['sentence'],line['subject'], line['object'], relations, prompt_type), "relation":line['relation'], "sentence":line['sentence'], "subject": line['subject'], "object": line['object'], "subject_type":line["subject_type"],"object_type":line["object_type"]}
+        input = {"id": line["id"], "prompt":get_prompt(line['sentence'],line['subject'], line['object'], relations, prompt_type), "relation":line['relation'], "sentence":line['sentence'], "subject": line['subject'], "object": line['object'], "subject_type":line["subject_type"],"object_type":line["object_type"]}
         prompts.append(input)
 
     write_json(out_test_file_path, prompts)
@@ -194,6 +193,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Prepare TACRED task splits.")
     parser.add_argument("--config", type=str, default=str(resolve_config_path()), help="Path to config.ini")
     parser.add_argument("--data-root", type=str, default=str(PROJECT_ROOT / 'data' / 'tacred'), help="Root directory for TACRED data")
+    parser.add_argument("--seed", type=int, default=42, help="Random seed for per-relation subsampling")
     parser.add_argument("--output-dir", type=str, default=str(PROJECT_ROOT / 'data' / 'tacred' / 'final'), help="Directory for generated task files")
     args = parser.parse_args()
 
@@ -207,4 +207,5 @@ if __name__ == "__main__":
     all_tasks = resolve_data_path(config.get('DATA', 'tasks_path', fallback=str(default_data_root / 'final' / 'tacred_tasks.json')), default_data_root / 'final' / 'tacred_tasks.json')
     out_folder = str(Path(args.output_dir).expanduser().resolve()) + os.sep
 
+    random.seed(args.seed)
     main(all_train_data, all_dev_data, all_test_data, all_tasks, out_folder)

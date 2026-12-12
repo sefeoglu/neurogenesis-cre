@@ -1,7 +1,7 @@
 # Neurogenesis for Continual Relation Extraction
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Python 3](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
+[![Python 3](https://img.shields.io/badge/Python-3.15-blue.svg)](https://www.python.org/)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.x-EE4C2C.svg)](https://pytorch.org/)
 [![Transformers](https://img.shields.io/badge/🤗-Transformers-FFD21F.svg)](https://huggingface.co/docs/transformers/)
 [![Status](https://img.shields.io/badge/Status-Research%20Project-orange.svg)](README.md)
@@ -44,7 +44,8 @@ This is designed for continual or multi-task learning over TACRED-style relation
 │   │   ├── re_dataset.py
 │   │   ├── README.md
 │   │   ├── test_bert.py
-│   │   └── train_bert.py
+│   │   ├── train_bert.py
+│   │   └── utils.py
 │   ├── notebook/
 │   │   ├── MixofTasks.ipynb
 │   │   └── neurogenesis.ipynb
@@ -55,7 +56,10 @@ This is designed for continual or multi-task learning over TACRED-style relation
 │   └── viz/
 │       ├── README.md
 │       └── plots.py
-└──
+├── tests/
+│   └── test_reproducibility.py
+├── requirements.txt
+└── requirements-lock.txt
 ```
 
 ## Main implementation
@@ -69,41 +73,69 @@ The core model logic lives in:
 The exploratory notebook for the continual mixture-of-tasks design is in:
 - [src/notebook/MixofTasks.ipynb](src/notebook/MixofTasks.ipynb)
 
-## Requirements
+## Reproducing the experiments
 
-Install the required Python dependencies before running the training pipeline:
+### 1. Environment
 
-```bash
-python -m pip install -r requirements.txt
-```
-
-A minimal manual install is also possible:
+Verified with Python 3.15.2 and the pinned versions in [requirements.txt](requirements.txt); the full verified environment is in [requirements-lock.txt](requirements-lock.txt).
 
 ```bash
-pip install torch transformers scikit-learn tqdm numpy pandas scipy
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt        # or: -r requirements-lock.txt for the exact environment
 ```
 
-For the notebook-based workflow, the environment can also require additional Hugging Face tooling and GPU support depending on the execution environment.
+### 2. Check that the pipeline is deterministic (no data or GPU needed)
 
-## Quick start
+```bash
+python -m unittest discover -s tests -v
+```
 
-From the project root:
+This trains a tiny, locally created BERT on synthetic TACRED-style data twice and asserts the results are identical.
+
+### 3. Data
+
+TACRED is distributed by the LDC ([LDC2018T24](https://catalog.ldc.upenn.edu/LDC2018T24)) and cannot be redistributed. See [data/README.md](data/README.md) for the expected layout:
+
+```
+data/tacred/data/{train,dev,test}.json        # TACRED in JSON format (from LDC)
+data/tacred/final/tacred_tasks.json           # relation -> task assignment for 5 runs x 10 tasks
+```
+
+Generate the per-task splits (paths are read from [config.ini](config.ini)):
+
+```bash
+python src/data-preparation/datasplit_tacred.py --seed 42
+```
+
+### 4. Train and evaluate
 
 ```bash
 python src/models/main.py \
-  --dataset-path /path/to/tacred/final \
-  --output-dir ./results/neurogenesis \
+  --dataset-path ./data/tacred/final \
+  --output-dir ./results/neurogenesis_performer \
   --phi performer \
-  --epochs 5 \
-  --batch-sizes 4
+  --epochs 1 --batch-sizes 16 --learning-rate 5e-5 \
+  --seed 42
 ```
 
-The script accepts:
-- `--dataset-path`: TACRED-style dataset directory
-- `--output-dir`: directory for saved checkpoints and metrics
-- `--phi`: neurogenesis random-feature variant (`performer`, `cosine`, `linear`, etc.)
-- `--epochs`: one or more epoch values
-- `--batch-sizes`: one or more batch sizes
+Main options (`python src/models/main.py --help` for all):
+- `--phi`: random-feature map (`performer`, `cosine`, `linear`, `truncated_performer`, `positive_cosine`, `dima_sin`)
+- `--no-neuro-genesis`: use standard scaled dot-product attention in the custom encoder block (ablation)
+- `--num-runs`, `--num-tasks`: number of task orderings and tasks per run (default 5 x 10)
+- `--model-name`: Hugging Face model id or local path (default `bert-large-uncased`)
+- `--save-checkpoints`: save a checkpoint per (run, task); about 1.3 GB each for `bert-large`
+
+Each output directory contains:
+- `run_config.json`: all arguments, git commit and dirty flag, library versions, CUDA/cuDNN and GPU
+- `results_<run>.json`: test accuracy per task
+- `train_hist_<run>_<task>.json`: per-epoch losses, validation accuracy and learning rate
+
+### Determinism notes
+
+- All RNGs (Python, NumPy, torch, CUDA, DataLoader shuffling, random feature maps) are seeded, and every (run, task) is re-seeded, so a single task can be rerun on its own.
+- `torch.use_deterministic_algorithms(True, warn_only=True)` and `CUBLAS_WORKSPACE_CONFIG` are set. On GPU, results are reproducible on the same hardware, driver and library versions. Different GPUs or CUDA versions can still produce small numerical differences.
+- The notebooks in `src/notebook/` are earlier exploratory versions. The scripts in `src/models/` are the reference implementation, and their numbers are not expected to match the notebook outputs exactly.
 
 ## Notes on the approach
 

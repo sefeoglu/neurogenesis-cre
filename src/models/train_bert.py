@@ -1,32 +1,15 @@
+import copy
 
-import random
-
-import numpy as np
 import torch
 from sklearn.metrics import accuracy_score
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 from transformers import BertTokenizer
 
-
-def set_seed(seed: int = 42):
-    random.seed(seed)
-    np.random.seed(seed)
-    torch.manual_seed(seed)
-    if torch.cuda.is_available():
-        torch.cuda.manual_seed_all(seed)
-    torch.backends.cudnn.deterministic = True
-    torch.backends.cudnn.benchmark = False
+from utils import get_device, set_seed
 
 
-set_seed(42)
-
-
-def get_device():
-    return torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
-
-def train_model(epochs, batch_size, val_dataset, train_dataset, model, run_id, task_id, patience=3, pretrained_model_name="bert-large-uncased"):
+def train_model(epochs, batch_size, val_dataset, train_dataset, model, run_id, task_id, patience=3, pretrained_model_name="bert-large-uncased", learning_rate=5e-5, seed=42):
     """
     Trains a BERT-based model on a given dataset with validation, early stopping, and best model loading.
 
@@ -40,21 +23,26 @@ def train_model(epochs, batch_size, val_dataset, train_dataset, model, run_id, t
         task_id (str): Task identifier for model saving.
         patience (int): Number of epochs to wait for validation loss improvement before stopping.
         pretrained_model_name (str): Base Hugging Face model to load the tokenizer from.
+        learning_rate (float): Learning rate for the optimizer.
+        seed (int): Random seed for initialization.
 
     Returns:
         model: The best trained model (based on validation loss).
         tokenizer: The tokenizer associated with the model.
         train_hist: Training history containing loss, accuracy, and learning rate for each epoch.
     """
+    set_seed(seed)
     tokenizer = BertTokenizer.from_pretrained(pretrained_model_name)
     device = get_device()
     model = model.to(device)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=5e-5)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode='min', factor=0.1, patience=2)
     criterion = torch.nn.CrossEntropyLoss()
 
-    train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True)
-    val_loader = DataLoader(val_dataset, batch_size=batch_size)
+    generator = torch.Generator()
+    generator.manual_seed(seed)
+    train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True, generator=generator)
+    val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False)
 
     train_hist = []
     best_val_loss = float('inf')
@@ -126,7 +114,8 @@ def train_model(epochs, batch_size, val_dataset, train_dataset, model, run_id, t
         # Save the best model
         if val_loss < best_val_loss:
             best_val_loss = val_loss
-            best_model_state = model.state_dict()
+            # state_dict() returns live references; snapshot it or the "best" state tracks the latest weights.
+            best_model_state = copy.deepcopy(model.state_dict())
             no_improvement_epochs = 0
         else:
             no_improvement_epochs += 1
